@@ -1,0 +1,478 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=2.2cm]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{array}
+\usepackage{longtable}
+\usepackage{amsmath}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{float}
+\usepackage{caption}
+\usepackage{hyperref}
+
+\definecolor{codebg}{RGB}{248,250,252}
+\definecolor{codeframe}{RGB}{203,213,225}
+\definecolor{accent}{RGB}{37,99,235}
+\definecolor{accentgreen}{RGB}{16,185,129}
+\definecolor{muted}{RGB}{100,116,139}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=accent,
+    urlcolor=accent,
+    citecolor=accent,
+    pdftitle={Function-Level Performance Profiling in C++},
+    pdfauthor={Kareem Ahmed Talat, Ferass Ahmed Mostafa}
+}
+
+\lstdefinestyle{cppstyle}{
+    language=C++,
+    backgroundcolor=\color{codebg},
+    frame=single,
+    rulecolor=\color{codeframe},
+    basicstyle=\ttfamily\small,
+    keywordstyle=\color{accent}\bfseries,
+    commentstyle=\color{muted}\itshape,
+    stringstyle=\color{accentgreen!70!black},
+    showstringspaces=false,
+    breaklines=true,
+    tabsize=4,
+    xleftmargin=6pt,
+    xrightmargin=6pt,
+    aboveskip=8pt,
+    belowskip=8pt
+}
+
+\lstdefinestyle{shellstyle}{
+    backgroundcolor=\color{codebg},
+    frame=single,
+    rulecolor=\color{codeframe},
+    basicstyle=\ttfamily\small,
+    breaklines=true,
+    xleftmargin=6pt,
+    xrightmargin=6pt,
+    aboveskip=6pt,
+    belowskip=6pt
+}
+
+\graphicspath{{figures/}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+
+\newcommand{\barviz}[3]{%
+    \textcolor{#1}{\rule{#2cm}{7pt}}\hspace{4pt}\small #3%
+}
+
+\begin{document}
+
+% ============================================================
+% TITLE PAGE
+% ============================================================
+\begin{titlepage}
+    \centering
+    \vspace*{0.8cm}
+    \includegraphics[width=3.6cm]{image.png}\par
+    \vspace{0.6cm}
+    {\Large \textsc{Ain Shams University}\par}
+    {\large Faculty of Engineering --- Computer \& AI Engineering\par}
+    \vspace{0.4cm}
+    {\large Software Performance Evaluation (CSE446)\par}
+
+    \vspace{1.6cm}
+    \rule{\textwidth}{1.2pt}\par
+    \vspace{0.5cm}
+    {\Huge \bfseries Function-Level Performance Profiling in C++\par}
+    \vspace{0.4cm}
+    {\Large Path Profiling, Event Logging, Execution-Time Analysis and Visualization\par}
+    \vspace{0.5cm}
+    \rule{\textwidth}{1.2pt}\par
+
+    \vspace{1.0cm}
+    {\large \bfseries Project Report\par}
+
+    \vspace{1.6cm}
+    \begin{tabular}{rl}
+        \textbf{Prepared by:} & Kareem Ahmed Talat (23P0225) \\[2pt]
+                              & Ferass Ahmed Mostafa (23P0304) \\[8pt]
+        \textbf{Submitted to:} & Dr.\ Islam El-Maddah \\[8pt]
+        \textbf{Semester:} & Fall 2026 \\[4pt]
+        \textbf{Submission Deadline:} & 2 January 2027 \\[4pt]
+        \textbf{Repository:} & \url{https://github.com/Kemta/PerformanceProfiler}
+    \end{tabular}
+
+    \vfill
+    {\small Built and verified with C++17 (Visual Studio MSVC \texttt{v145} Release/x64 and GCC) and Python 3 (standard library only).\par}
+\end{titlepage}
+
+% ============================================================
+% TABLE OF CONTENTS & LIST OF FIGURES
+% ============================================================
+\pagenumbering{roman}
+\tableofcontents
+\listoffigures
+\newpage
+\pagenumbering{arabic}
+
+% ============================================================
+% 1. INTRODUCTION
+% ============================================================
+\section{Introduction}
+Software performance evaluation helps identify where execution time is spent and how frequently different parts of a program are executed. A function-level profile is especially useful when a program contains nested calls, since the same function can be reached from multiple callers. This project addresses the assignment requirement to instrument a C/C++ program and save its execution paths and calling events to text files~\cite{instructions}.
+
+\subsection{Objectives}
+\begin{itemize}[leftmargin=1.5em, itemsep=2pt]
+    \item Record function entry and exit events with relative timestamps and caller names.
+    \item Reconstruct root-to-leaf execution paths dynamically and calculate their frequencies.
+    \item Measure total inclusive and exclusive wall-clock time for each instrumented function.
+    \item Validate, generate inputs for, and visualize profiler outputs using reproducible standard-library Python scripts.
+\end{itemize}
+
+\subsection{Scope}
+The implementation uses C++17 and a single-threaded, non-recursive procedural workload matching the course reference spreadsheet~\cite{spreadsheet}. It requires explicit instrumentation at function boundaries. Object-oriented workloads, multithreaded profiling, recursion, and automatic insertion of instrumentation are outside the current evaluation scope.
+
+% ============================================================
+% 2. SYSTEM DESIGN
+% ============================================================
+\section{System Design}
+The implementation separates the program under test from the profiling logic. The test program reads a text workload, invokes the instrumented functions, computes a checksum, and saves the collected results. The profiler maintains execution state in memory and writes output files only after the measured workload ends.
+
+\begin{table}[H]
+    \centering
+    \caption{Project components}
+    \begin{tabular}{@{}>{\ttfamily}l p{9.2cm}@{}}
+        \toprule
+        \textrm{\textbf{File}} & \textbf{Purpose} \\
+        \midrule
+        main.cpp & Workload, input validation, and instrumented functions. \\
+        Profiler.h & Public declarations for entry, exit, and output operations. \\
+        Profiler.cpp & Call-stack management, timestamps, event collection, and aggregation. \\
+        input.txt & Five integers controlling the workload (\texttt{99 49 49 6 5}). \\
+        PerformanceProfiler.sln / .vcxproj & Visual Studio solution and project configuration (MSVC \texttt{v145}, C++17, x64). \\
+        generate\_input.py & Generates validated preset, custom, or seeded random \texttt{input.txt} files. \\
+        verify\_profile.py & Validates path counts, event nesting, call counts, and timing invariants. \\
+        visualize\_profile.py & Prints a calling context tree and generates a standalone HTML chart report. \\
+        SampleOutput/ & Reference text outputs for the default workload. \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Call Structure}
+The root function \texttt{main} invokes \texttt{square} and \texttt{cube} directly and can also call \texttt{f1} and \texttt{f2}. Both intermediate functions call \texttt{square} and \texttt{cube}, while \texttt{f2} calls \texttt{cube} twice in each internal iteration. This arrangement allows a single leaf function to be reached through three different calling contexts.
+
+\begin{table}[H]
+    \centering
+    \caption{Reference workload call relationships}
+    \begin{tabular}{@{}>{\ttfamily}l l@{}}
+        \toprule
+        \textrm{\textbf{Calling function}} & \textbf{Functions invoked} \\
+        \midrule
+        main & \texttt{square}, \texttt{cube}, \texttt{f1}, \texttt{f2} \\
+        f1 & \texttt{square}, \texttt{cube} \\
+        f2 & \texttt{square}, \texttt{cube}, \texttt{cube} \\
+        square, cube & No instrumented child functions (leaf nodes) \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\subsection{Runtime Data Structures}
+A \texttt{std::vector<Frame>} represents the active invocation stack. Each frame stores the function name, complete path string, entry timestamp, cumulative time of immediate children, and a boolean flag indicating whether any child was called. Separate \texttt{std::map} containers accumulate path frequencies, direct caller--callee edge frequencies, and per-function timing totals. A \texttt{std::vector<Event>} preserves the chronological event sequence. These structures are defined in \texttt{Profiler.cpp}~\cite{repo}.
+
+% ============================================================
+% 3. INSTRUMENTATION METHODOLOGY
+% ============================================================
+\section{Instrumentation Methodology}
+\subsection{Function Entry and Exit}
+Each measured function begins with \texttt{enterFunction(\_\_func\_\_)} and calls \texttt{exitFunction()} before returning. The predefined identifier \texttt{\_\_func\_\_} supplies the current function name automatically. For example, \texttt{square} is instrumented as follows~\cite{repo}:
+
+\begin{lstlisting}[style=cppstyle]
+long long square(int x) {
+    enterFunction(__func__);
+    const long long result = 1LL * x * x;
+    exitFunction();
+    return result;
+}
+\end{lstlisting}
+
+On entry, the profiler reads the current stack top to identify the caller, constructs the new path by appending the function name, increments the direct call counter, records a \texttt{start} event, and pushes a new frame. On exit, it captures the timestamp, pops the frame, records the \texttt{end} event, and updates aggregate statistics.
+
+\subsection{Path Profiling}
+When a frame exits without having called any child (\texttt{!current.hasChild}), its complete root-to-leaf path is counted. For example, a \texttt{square} invocation entered from \texttt{f1} produces the path ``\texttt{main calls f1 calls square}'', whereas a direct invocation from \texttt{main} produces ``\texttt{main calls square}''. Counting leaf frames yields the exact six categories used in the reference spreadsheet~\cite{spreadsheet}. Intermediate invocations are tracked separately in \texttt{call\_counts.txt}.
+
+\subsection{Execution-Time Computation}
+The implementation uses \texttt{std::chrono::steady\_clock} with nanosecond resolution. For a function invocation with entry time $t_s$, exit time $t_e$, and immediate child durations $C_1, \dots, C_k$:
+\begin{align}
+    \text{Inclusive time} &= t_e - t_s, \\
+    \text{Exclusive time} &= \text{Inclusive time} - \sum_{i=1}^{k} C_i.
+\end{align}
+Each child duration is added to its immediate parent frame upon exit, preventing grandchildren from being subtracted twice. File I/O is deferred until after \texttt{main} exits the measured region. Therefore, \texttt{main}'s timing excludes input validation, console printing, and file writing, while reflecting the in-memory overhead of instrumentation.
+
+% ============================================================
+% 4. EXPERIMENTAL SETUP AND PROCEDURE
+% ============================================================
+\section{Experimental Setup and Procedure}
+The project targets Visual Studio with the Desktop development with C++ workload, C++17, x64 platform, Release configuration, and MSVC toolset \texttt{v145} (\texttt{PerformanceProfiler.vcxproj}). The profiler also compiles cleanly with GCC C++17 (\texttt{-O2 -Wall -Wextra -Wpedantic}) with zero warnings.
+
+\begin{table}[H]
+    \centering
+    \caption{Workload input parameters (\texttt{input.txt})}
+    \begin{tabular}{@{}>{\ttfamily}l c l@{}}
+        \toprule
+        \textrm{\textbf{Parameter}} & \textbf{Default} & \textbf{Meaning} \\
+        \midrule
+        pairs & 99 & Direct \texttt{square} and \texttt{cube} pairs. \\
+        extraSquares & 49 & Additional direct \texttt{square} calls. \\
+        rounds & 49 & Number of \texttt{f1} invocations. \\
+        skip & 6 & Initial outer iterations without \texttt{f2}. \\
+        repeats & 5 & Internal iterations per \texttt{f1} or \texttt{f2} invocation. \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+Parameters may be edited manually or generated using \texttt{generate\_input.py} (first four values in $[0, 1000]$, last value in $[1, 100]$). The baseline workload is reproduced as follows:
+\begin{enumerate}[leftmargin=1.5em, itemsep=2pt]
+    \item Open \texttt{PerformanceProfiler.sln} in Visual Studio.
+    \item Select \textbf{Release} and \textbf{x64}, then build with \texttt{Ctrl+Shift+B}.
+    \item Ensure \texttt{input.txt} contains \texttt{99 49 49 6 5} (or run \texttt{generate\_input.py} with \texttt{--preset default}).
+    \item Run without debugging (\texttt{Ctrl+F5}) and confirm checksum \texttt{24906710}.
+    \item Inspect the four output files written to the working directory displayed in the console.
+\end{enumerate}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.92\textwidth]{image1.png}
+    \caption{Successful Visual Studio Release/x64 execution showing checksum \texttt{24906710}.}
+\end{figure}
+
+% ============================================================
+% 5. RESULTS AND ANALYSIS
+% ============================================================
+\section{Results and Analysis}
+
+\subsection{Path Frequency Validation}
+The six reference path frequencies follow directly from the workload loops. With \texttt{rounds = 49} and \texttt{skip = 6}, \texttt{f2} runs $49 - 6 = 43$ times. Each \texttt{f1} and \texttt{f2} invocation executes \texttt{repeats = 5} internal iterations. Table~\ref{tab:paths} compares analytical expectations with observed counts~\cite{spreadsheet,repo}.
+
+\begin{table}[H]
+    \centering
+    \caption{Expected and observed root-to-leaf path frequencies}
+    \label{tab:paths}
+    \begin{tabular}{@{}>{\ttfamily}l c c c l@{}}
+        \toprule
+        \textrm{\textbf{Execution path}} & \textbf{Calculation} & \textbf{Expected} & \textbf{Observed} & \textbf{Relative Frequency} \\
+        \midrule
+        main calls square & $99 + 49$ & 148 & 148 & \barviz{accent}{0.86}{10.7\%} \\
+        main calls cube & $99$ & 99 & 99 & \barviz{accent}{0.58}{7.2\%} \\
+        main calls f1 calls square & $49 \times 5$ & 245 & 245 & \barviz{accent}{1.42}{17.7\%} \\
+        main calls f1 calls cube & $49 \times 5$ & 245 & 245 & \barviz{accent}{1.42}{17.7\%} \\
+        main calls f2 calls square & $43 \times 5$ & 215 & 215 & \barviz{accent}{1.25}{15.6\%} \\
+        main calls f2 calls cube & $43 \times 5 \times 2$ & 430 & 430 & \barviz{accent}{2.50}{31.1\%} \\
+        \midrule
+        \textrm{\textbf{Total}} & & \textbf{1,382} & \textbf{1,382} & \textbf{100.0\%} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+All six observed frequencies match the analytical values exactly. The most frequent path is \texttt{main calls f2 calls cube} (430 invocations, 31.1\% of the 1,382 leaf calls), confirming that distinct calling contexts for \texttt{square} and \texttt{cube} are preserved.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\textwidth]{image2.png}
+    \caption{Generated \texttt{path\_profiles.txt} file for the default workload.}
+\end{figure}
+
+\subsection{Direct Caller--Callee Counts}
+Path frequencies count completed root-to-leaf invocations, whereas \texttt{call\_counts.txt} counts individual direct call edges. For instance, the edge \texttt{main} $\rightarrow$ \texttt{f1} occurs exactly 49 times, even though 245 \texttt{square} calls and 245 \texttt{cube} calls execute inside those invocations.
+
+\begin{table}[H]
+    \centering
+    \caption{Direct caller--callee frequencies (\texttt{call\_counts.txt})}
+    \begin{tabular}{@{}>{\ttfamily}l >{\ttfamily}l r@{}}
+        \toprule
+        \textrm{\textbf{Caller}} & \textrm{\textbf{Callee}} & \textbf{Frequency} \\
+        \midrule
+        main & square & 148 \\
+        main & cube & 99 \\
+        main & f1 & 49 \\
+        main & f2 & 43 \\
+        f1 & square & 245 \\
+        f1 & cube & 245 \\
+        f2 & square & 215 \\
+        f2 & cube & 430 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.58\textwidth]{image3.png}
+    \caption{Generated \texttt{call\_counts.txt} file showing direct calling edges.}
+\end{figure}
+
+\subsection{Calling Context Tree}
+Using \texttt{visualize\_profile.py}, the six path profiles are aggregated into a calling context tree that summarizes leaf invocations per branch (addressing the visualization suggestion noted in \texttt{sheet3.xlsx}~\cite{spreadsheet}):
+
+\begin{lstlisting}[style=shellstyle]
+main: 1,382 (subtree leaf calls)
+|-- f2: 645 (subtree leaf calls)
+|   |-- cube: 430 (leaf calls)
+|   `-- square: 215 (leaf calls)
+|-- f1: 490 (subtree leaf calls)
+|   |-- cube: 245 (leaf calls)
+|   `-- square: 245 (leaf calls)
+|-- square: 148 (leaf calls)
+`-- cube: 99 (leaf calls)
+\end{lstlisting}
+
+\subsection{Event-Log Validation}
+A total of 1,475 invocations were recorded: 608 \texttt{square}, 774 \texttt{cube}, 49 \texttt{f1}, 43 \texttt{f2}, and 1 \texttt{main}. Each invocation produces exactly one \texttt{start} and one \texttt{end} event, giving $2 \times 1{,}475 = 2{,}950$ event rows (2,951 lines including header). The \texttt{verify\_profile.py} script confirmed chronological timestamps, properly nested entry/exit pairs, and accurate caller names throughout.
+
+\begin{table}[H]
+    \centering
+    \caption{Initial events from the reference run (\texttt{SampleOutput/event\_log.txt})}
+    \begin{tabular}{@{}>{\ttfamily}l >{\ttfamily}l >{\ttfamily}l r@{}}
+        \toprule
+        \textrm{\textbf{Event}} & \textrm{\textbf{Function}} & \textrm{\textbf{Caller}} & \textbf{Time (ns)} \\
+        \midrule
+        start & main & - & 0 \\
+        start & square & main & 2,443 \\
+        end & square & main & 14,492 \\
+        start & cube & main & 15,233 \\
+        end & cube & main & 16,555 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\textwidth]{image4.png}
+    \caption{Chronological \texttt{event\_log.txt} showing nested function entry and exit events.}
+\end{figure}
+
+\subsection{Timing Analysis}
+Table~\ref{tab:timings-gcc} presents the reference baseline stored in \texttt{SampleOutput/timings.txt} (GCC C++17 \texttt{-O2}). Table~\ref{tab:timings-msvc} presents a verified Visual Studio MSVC \texttt{v145} Release/x64 run on Windows. In both environments, the sum of exclusive times equals \texttt{main}'s inclusive time exactly, and leaf functions (\texttt{square}, \texttt{cube}) have identical inclusive and exclusive durations.
+
+\begin{table}[H]
+    \centering
+    \caption{Observed execution-time totals --- reference GCC C++17 run (\texttt{SampleOutput/timings.txt})}
+    \label{tab:timings-gcc}
+    \begin{tabular}{@{}>{\ttfamily}l r r r l@{}}
+        \toprule
+        \textrm{\textbf{Function}} & \textbf{Calls} & \textbf{Inclusive (ns)} & \textbf{Exclusive (ns)} & \textbf{Excl.\ Share} \\
+        \midrule
+        main & 1 & 524,933 & 49,882 & \barviz{accentgreen}{0.29}{9.5\%} \\
+        f1 & 49 & 247,563 & 56,079 & \barviz{accentgreen}{0.32}{10.7\%} \\
+        f2 & 43 & 176,396 & 68,256 & \barviz{accentgreen}{0.39}{13.0\%} \\
+        square & 608 & 186,879 & 186,879 & \barviz{accentgreen}{1.07}{35.6\%} \\
+        cube & 774 & 163,837 & 163,837 & \barviz{accentgreen}{0.94}{31.2\%} \\
+        \midrule
+        \textrm{\textbf{Sum (exclusive)}} & \textbf{1,475} & --- & \textbf{524,933} & \textbf{100.0\%} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{table}[H]
+    \centering
+    \caption{Observed execution-time totals --- MSVC \texttt{v145} Release/x64 run}
+    \label{tab:timings-msvc}
+    \begin{tabular}{@{}>{\ttfamily}l r r r r@{}}
+        \toprule
+        \textrm{\textbf{Function}} & \textbf{Calls} & \textbf{Inclusive (ns)} & \textbf{Exclusive (ns)} & \textbf{Excl.\ Share} \\
+        \midrule
+        main & 1 & 2,786,400 & 389,500 & 14.0\% \\
+        f1 & 49 & 914,000 & 421,200 & 15.1\% \\
+        f2 & 43 & 1,255,100 & 501,100 & 18.0\% \\
+        square & 608 & 558,600 & 558,600 & 20.0\% \\
+        cube & 774 & 916,000 & 916,000 & 32.9\% \\
+        \midrule
+        \textrm{\textbf{Sum (exclusive)}} & \textbf{1,475} & --- & \textbf{2,786,400} & \textbf{100.0\%} \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.62\textwidth]{image5.png}
+    \caption{Example \texttt{timings.txt} output viewed in Visual Studio (an independent Windows Release run with \texttt{main} inclusive time of 1,080,900\,ns).}
+\end{figure}
+
+Absolute durations vary across compilers, operating systems, CPU frequency scaling, and run-to-run clock jitter. Because \texttt{square} and \texttt{cube} perform minimal arithmetic, recorded intervals primarily characterize the instrumented workload (clock queries, string/map operations, and event recording). Inclusive durations must never be summed across nested functions, as doing so double-counts child execution times.
+
+% ============================================================
+% 6. ADDITIONAL VERIFICATION
+% ============================================================
+\section{Additional Verification}
+The profiler, verification script, input generator, and visualization script were tested across standard workloads, boundary conditions, and invalid inputs. All valid runs were checked automatically with \texttt{verify\_profile.py}.
+
+\begin{table}[H]
+    \centering
+    \caption{Verification cases and observed outcomes}
+    \begin{tabular}{@{}>{\ttfamily}l p{6.2cm} l@{}}
+        \toprule
+        \textrm{\textbf{Test input}} & \textbf{Expected result} & \textbf{Outcome} \\
+        \midrule
+        99 49 49 6 5 & 6 paths, 1,475 calls, 2,950 events, checksum \texttt{24906710}. & Passed \\
+        1 0 2 1 1 & 6 paths, 13 calls, 26 events, checksum \texttt{9}. & Passed \\
+        0 0 0 0 1 & \texttt{main} as sole leaf, 1 call, 2 events, checksum \texttt{0}. & Passed \\
+        0 0 2 5 1 & \texttt{skip > rounds}: 2 paths, 7 calls, 14 events, checksum \texttt{4}. & Passed \\
+        28 6 164 70 8 & Seeded random input (\texttt{--random --seed 42}): 6 paths, 5,201 calls, 10,402 events, checksum \texttt{681465}. & Passed \\
+        1001 0 0 0 1 & Out-of-range value rejected with exit code 1. & Passed \\
+        1 1 1 1 1 9 & Trailing extra token rejected with exit code 1. & Passed \\
+        1 1 1 1 0 & \texttt{repeats = 0} rejected with exit code 1. & Passed \\
+        -1 0 0 0 1 & Negative parameter rejected with exit code 1. & Passed \\
+        abc 1 2 3 4 & Non-numeric input rejected with exit code 1. & Passed \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+In addition, \texttt{visualize\_profile.py} was verified on the default, small, and zero workloads (including the edge case where \texttt{call\_counts.txt} contains only the header row), generating valid standalone HTML reports with embedded SVG charts in every case.
+
+\subsection{Limitations}
+\begin{itemize}[leftmargin=1.5em, itemsep=2pt]
+    \item Assumes single-threaded, non-recursive execution and balanced \texttt{enterFunction}/\texttt{exitFunction} calls. Early returns or exceptions inside measured functions require matching exit calls.
+    \item Only explicitly instrumented functions are visible; library calls and compiler-generated work are folded into the enclosing frame's elapsed time.
+    \item Clock granularity and instrumentation overhead dominate very short arithmetic functions. Repeated runs and an uninstrumented baseline would support a formal overhead study.
+    \item Events are buffered in memory until \texttt{saveProfile()} is called, so memory usage grows linearly with total event count.
+\end{itemize}
+
+\subsection{Future Work}
+Potential extensions include RAII scope-based exit guards, thread-local call stacks, recursion-aware path reporting, and multi-run statistical summaries comparing instrumented versus uninstrumented baselines.
+
+% ============================================================
+% 7. REPRODUCIBILITY AND SUBMISSION
+% ============================================================
+\section{Reproducibility and Submission}
+Project repository: \url{https://github.com/Kemta/PerformanceProfiler}
+
+All Python helper scripts rely strictly on the standard library (no third-party packages required):
+\begin{lstlisting}[style=shellstyle]
+# 1. Generate a workload file (default, small, zero, large, --random, or --values)
+python generate_input.py --preset default
+
+# 2. Verify reference outputs (replace SampleOutput with . for a new run)
+python verify_profile.py SampleOutput --input input.txt
+
+# 3. Print summary + calling context tree and generate standalone HTML charts
+python visualize_profile.py SampleOutput --out profile_report.html
+\end{lstlisting}
+
+% ============================================================
+% 8. CONCLUSION
+% ============================================================
+\section{Conclusion}
+The developed C++17 profiler satisfies all project requirements: it provides manual function-boundary instrumentation, reconstructs root-to-leaf execution paths, and produces a correctly nested chronological event log showing caller--callee relationships. Beyond the core requirements, it computes direct edge counts and inclusive/exclusive nanosecond timings, complemented by standard-library Python scripts for input generation (\texttt{generate\_input.py}), automated invariant verification (\texttt{verify\_profile.py}), and visual reporting (\texttt{visualize\_profile.py}). All deterministic counts and checksums match the reference spreadsheet across both Visual Studio MSVC \texttt{v145} Release/x64 and GCC C++17 builds.
+
+% ============================================================
+% REFERENCES
+% ============================================================
+\begin{thebibliography}{9}
+    \bibitem{instructions} Software Performance Evaluation (CSE446) course project instructions and submission notice, supplied assignment material, December 2026.
+    \bibitem{spreadsheet} Course reference spreadsheet, \texttt{sheet3.xlsx}, worksheets ``path analysis'', ``Event\_Log'', and ``C Code For Path Profiling''.
+    \bibitem{repo} PerformanceProfiler C++ project (\texttt{main.cpp}, \texttt{Profiler.h}, \texttt{Profiler.cpp}, \texttt{input.txt}, \texttt{SampleOutput/}, \texttt{generate\_input.py}, \texttt{verify\_profile.py}, and \texttt{visualize\_profile.py}), \url{https://github.com/Kemta/PerformanceProfiler}.
+\end{thebibliography}
+
+\end{document}

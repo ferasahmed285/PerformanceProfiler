@@ -5,8 +5,23 @@ C++17 project for measuring function-level execution behavior through manual ins
 ## Requirements
 
 - Visual Studio Community with Desktop development with C++ installed.
-- A Windows SDK and compatible MSVC toolset (the solution targets v143).
-- Python 3, only for the optional output verification script.
+- A Windows SDK and compatible MSVC toolset (the solution targets v145).
+- Python 3, only for the optional input generation, verification, and visualization scripts.
+
+## Project structure
+
+```text
+PerformanceProfiler/
+├── main.cpp                         # Test workload and input validation
+├── Profiler.h / Profiler.cpp        # Manual instrumentation library
+├── input.txt                        # Default workload parameters (99 49 49 6 5)
+├── PerformanceProfiler.sln/.vcxproj # Visual Studio solution & project (v145, C++17, x64)
+├── generate_input.py                # Preset, custom, or seeded random input generator
+├── verify_profile.py                # Output invariant checker (stdlib only)
+├── visualize_profile.py             # Calling context tree & standalone HTML chart report
+├── SampleOutput/                    # Reference output files for the default workload
+└── docs/report/                     # Project report (LaTeX source, figures, and PDF)
+```
 
 ## Build and run
 
@@ -24,7 +39,14 @@ The five integers in `input.txt` are the number of direct square/cube pairs, add
 99 49 49 6 5
 ```
 
-The first four values must be integers from 0 to 1000. The last value must be between 1 and 100. Inputs are provided directly in the text file.
+The first four values must be integers from 0 to 1000. The last value must be between 1 and 100. Inputs can be edited directly or generated with `generate_input.py`:
+
+```powershell
+python generate_input.py --preset default
+python generate_input.py --preset small --out small_input.txt
+python generate_input.py --random --seed 42
+python generate_input.py --values 10 5 8 2 3
+```
 
 ## Output
 
@@ -58,6 +80,16 @@ PASS: 6 paths, 1475 calls, 2950 events.
 ```
 
 For a smaller test, set the input to `1 0 2 1 1`, run the profiler, then run the verification script against the new output. Expect 6 paths, 13 calls, 26 events and a checksum of 9. Restore the default input before verifying SampleOutput again.
+
+## Visualize results
+
+Generate a text summary, calling context tree, and standalone HTML chart report (using the Python standard library only):
+
+```powershell
+python visualize_profile.py SampleOutput --out profile_report.html
+```
+
+Open `profile_report.html` in a browser to view the path-frequency bar chart, inclusive vs. exclusive timing chart, direct call table, and calling context tree.
 
 ## Implementation notes
 
